@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +34,13 @@ const (
 // Cowork needs unrestricted egress for user-configured plugins and MCP servers.
 // Restore removes this override with the rest of the Ollama profile settings.
 var claudeDesktopEgressHosts = []string{"*"}
+
+// The Anthropic protocol carries no context-window field, so the bundled
+// Claude Code session would otherwise fall back to its hardcoded 400k
+// auto-compact window. Claude Code's own settings.json is honored on gateway
+// sessions, so the Ollama profile points it at a small managed settings file
+// that tells the CLI the window the Ollama app's server runs with.
+const claudeDesktopSettingsEnvVar = "OLLAMA_CLAUDE_SETTINGS"
 
 var (
 	claudeDesktopGOOS           = runtime.GOOS
@@ -755,6 +763,57 @@ func writeClaudeDesktopGatewayProfile(path, baseURL, apiKey string, forceChooser
 	cfg["disableEssentialTelemetry"] = true
 	cfg["disableNonessentialTelemetry"] = true
 	cfg["autoModeEnabled"] = autoMode
+	if window := claudeDesktopContextWindow(); window > 0 {
+		cfg[claudeDesktopSettingsEnvVar] = claudeDesktopSettingsPath()
+		if err := writeClaudeDesktopContextSettings(window); err != nil {
+			return err
+		}
+	} else {
+		delete(cfg, claudeDesktopSettingsEnvVar)
+	}
+	return writeClaudeDesktopJSON(path, cfg)
+}
+
+// claudeDesktopContextWindow is the context window in tokens Claude Code
+// should assume for Ollama-served models. It mirrors the server's
+// OLLAMA_CONTEXT_LENGTH, which the Ollama app derives from the context slider
+// and passes to `ollama serve` at launch. Returns 0 when unset.
+func claudeDesktopContextWindow() int {
+	value := strings.TrimSpace(os.Getenv("OLLAMA_CONTEXT_LENGTH"))
+	if value == "" {
+		return 0
+	}
+	window, err := strconv.Atoi(value)
+	if err != nil || window <= 0 {
+		return 0
+	}
+	return window
+}
+
+func claudeDesktopSettingsPath() string {
+	home, err := claudeDesktopUserHome()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".ollama", "claude-code", "settings.json")
+}
+
+func writeClaudeDesktopContextSettings(window int) error {
+	path := claudeDesktopSettingsPath()
+	if path == "" {
+		return nil
+	}
+	// Merge into existing content so users can keep their own settings keys.
+	cfg, err := readClaudeDesktopJSONAllowMissing(path)
+	if err != nil {
+		return fmt.Errorf("parse Claude Code settings for Claude Desktop: %w", err)
+	}
+	env, _ := cfg["env"].(map[string]any)
+	if env == nil {
+		env = map[string]any{}
+	}
+	env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = strconv.Itoa(window)
+	cfg["env"] = env
 	return writeClaudeDesktopJSON(path, cfg)
 }
 
@@ -811,6 +870,7 @@ func restoreClaudeDesktopOllamaProfile(path string) error {
 	delete(cfg, "autoModeEnabled")
 	delete(cfg, "disableEssentialTelemetry")
 	delete(cfg, "disableNonessentialTelemetry")
+	delete(cfg, claudeDesktopSettingsEnvVar)
 	return writeClaudeDesktopJSON(path, cfg)
 }
 
@@ -896,6 +956,14 @@ func claudeDesktopThirdPartyProfileConfigured(target claudeDesktopThirdPartyPath
 	}
 	if enabled, ok := cfg["autoModeEnabled"].(bool); !ok || enabled != autoMode {
 		return false
+	}
+	// The context-window setting is optional: Claude Code keeps its own
+	// fallback when it is absent, so drift only matters when a window is
+	// actually configured for the server.
+	if window := claudeDesktopContextWindow(); window > 0 {
+		if s, _ := cfg[claudeDesktopSettingsEnvVar].(string); s != claudeDesktopSettingsPath() {
+			return false
+		}
 	}
 	return true
 }
