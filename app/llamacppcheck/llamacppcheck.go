@@ -129,6 +129,22 @@ type Checker struct {
 	Client     *http.Client
 	OnUpdate   func(latestTag, releaseURL string) // Called when a newer release is found
 	OnLatest   func(latestTag string)             // Called on every evaluation with the latest known tag
+
+	// EffectiveCurrent optionally overrides CurrentTag for update comparison.
+	// When set (e.g. to account for an installed backend override), it is
+	// consulted on every evaluation and its result is compared against the
+	// latest release instead of the static CurrentTag.
+	EffectiveCurrent func() string
+}
+
+// effectiveTag returns the tag the latest release is compared against.
+func (c *Checker) effectiveTag() string {
+	if c.EffectiveCurrent != nil {
+		if tag := c.EffectiveCurrent(); tag != "" {
+			return tag
+		}
+	}
+	return c.CurrentTag
 }
 
 // GitHubRelease represents a GitHub release API response.
@@ -229,15 +245,16 @@ func (c *Checker) evaluateAndUpdate(state State, notify bool) {
 		c.OnLatest(state.LastKnownTag)
 	}
 
-	if c.CurrentTag == "" {
+	current := c.effectiveTag()
+	if current == "" {
 		slog.Debug("llamacppcheck: no current tag, skipping evaluation")
 		return
 	}
 
-	if !IsNewer(state.LastKnownTag, c.CurrentTag) {
+	if !IsNewer(state.LastKnownTag, current) {
 		slog.Debug("llamacppcheck: no update available",
 			"latest", state.LastKnownTag,
-			"current", c.CurrentTag)
+			"current", current)
 		return
 	}
 
@@ -249,7 +266,7 @@ func (c *Checker) evaluateAndUpdate(state State, notify bool) {
 
 	slog.Info("llamacppcheck: newer llama.cpp release available",
 		"latest", state.LastKnownTag,
-		"current", c.CurrentTag)
+		"current", current)
 
 	if notify && c.OnUpdate != nil {
 		// We don't have the URL in cached state, so use a generic releases URL

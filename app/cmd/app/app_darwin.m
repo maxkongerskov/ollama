@@ -385,8 +385,8 @@ static NSImage *integrationAppIcon(NSString *appName,
         [self setBordered:NO];
         [self setTitle:@""];
         [self setFocusRingType:NSFocusRingTypeNone];
-        [self setTarget:target];
-        [self setAction:viewAction];
+        // The card body is intentionally not clickable: only the explicit
+        // buttons act, so a stray click can't open the release page.
         [self setAccessibilityLabel:@"llama.cpp update available"];
         [self setAccessibilityRole:NSAccessibilityButtonRole];
 
@@ -573,6 +573,7 @@ static NSImage *integrationAppIcon(NSString *appName,
 @property(strong, nonatomic) LlamaUpdateMenuRow *llamaUpdateRow;
 @property(copy, nonatomic) NSString *llamaUpdateURL;
 @property(copy, nonatomic) NSString *llamaCurrentTag;
+@property(copy, nonatomic) NSString *llamaActiveTag;
 @property(strong, nonatomic) NSMenuItem *llamaVersionMenuItem;
 @property(assign, nonatomic) BOOL systemShutdownInProgress;
 @property(strong, nonatomic) NSMenuItem *updateAvailableMenuItem;
@@ -991,10 +992,28 @@ static NSImage *ollamaApplicationIcon(void) {
     [self refreshStatusItem];
 }
 
+- (void)updateLlamaVersionMenuItem {
+    // Prefer the active override tag; fall back to the bundled tag.
+    NSString *shown = self.llamaActiveTag.length > 0 ? self.llamaActiveTag : self.llamaCurrentTag;
+    if (shown.length == 0) {
+        return;
+    }
+    if (self.llamaActiveTag.length > 0) {
+        self.llamaVersionMenuItem.title =
+            [NSString stringWithFormat:@"llama.cpp %@ · updated", shown];
+    } else {
+        self.llamaVersionMenuItem.title = [NSString stringWithFormat:@"llama.cpp %@", shown];
+    }
+    [self.llamaVersionMenuItem setHidden:NO];
+}
+
 - (void)showLlamaCppUpdate:(NSString *)tag url:(NSString *)urlString {
     self.llamaUpdateAvailable = YES;
     self.llamaUpdateURL = urlString;
-    [self.llamaUpdateRow setCurrentTag:self.llamaCurrentTag latestTag:tag];
+    // Show the effective running version (override if installed, else bundled)
+    // so the card never claims an update over an already-active backend.
+    NSString *current = self.llamaActiveTag.length > 0 ? self.llamaActiveTag : self.llamaCurrentTag;
+    [self.llamaUpdateRow setCurrentTag:current latestTag:tag];
     [self.llamaUpdateMenuItem setHidden:NO];
     [self refreshStatusItem];
 }
@@ -2586,11 +2605,15 @@ void llamaCppSetCurrentVersion(const char *tag) {
     NSString *version = tag != NULL ? [NSString stringWithUTF8String:tag] : @"";
     dispatch_async(dispatch_get_main_queue(), ^{
         appDelegate.llamaCurrentTag = version;
-        if (version.length > 0) {
-            appDelegate.llamaVersionMenuItem.title =
-                [NSString stringWithFormat:@"llama.cpp %@", version];
-            [appDelegate.llamaVersionMenuItem setHidden:NO];
-        }
+        [appDelegate updateLlamaVersionMenuItem];
+    });
+}
+
+void llamaCppSetActiveVersion(const char *tag) {
+    NSString *version = tag != NULL ? [NSString stringWithUTF8String:tag] : @"";
+    dispatch_async(dispatch_get_main_queue(), ^{
+        appDelegate.llamaActiveTag = version;
+        [appDelegate updateLlamaVersionMenuItem];
     });
 }
 
@@ -2599,6 +2622,18 @@ void llamaCppInstallProgress(const char *stage, const char *message) {
     NSString *msg = message != NULL ? [NSString stringWithUTF8String:message] : @"";
     dispatch_async(dispatch_get_main_queue(), ^{
         [appDelegate.llamaUpdateRow setInstallState:stageName message:msg];
+        if ([stageName isEqualToString:@"done"]) {
+            // The override is now active: reflect it in the version item and
+            // retire the update card/badge after a brief "installed" beat.
+            appDelegate.llamaActiveTag = msg;
+            [appDelegate updateLlamaVersionMenuItem];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                appDelegate.llamaUpdateAvailable = NO;
+                [appDelegate.llamaUpdateMenuItem setHidden:YES];
+                [appDelegate refreshStatusItem];
+            });
+        }
     });
 }
 

@@ -534,6 +534,14 @@ func LlamaCppSetCurrentVersion(tag string) {
 	C.llamaCppSetCurrentVersion(ctag)
 }
 
+// LlamaCppSetActiveVersion publishes the active backend override tag ("" for
+// the bundled backend) to the menu UI.
+func LlamaCppSetActiveVersion(tag string) {
+	ctag := C.CString(tag)
+	defer C.free(unsafe.Pointer(ctag))
+	C.llamaCppSetActiveVersion(ctag)
+}
+
 //export LlamaCppUpdateDismissed
 func LlamaCppUpdateDismissed() {
 	slog.Debug("llama.cpp update dismissed in UI, persisting")

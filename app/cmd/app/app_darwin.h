@@ -39,6 +39,7 @@ void launchApp(const char *appPath);
 void updateAvailable();
 void llamaCppUpdateAvailable(const char *latestTag, const char *releaseURL);
 void llamaCppSetCurrentVersion(const char *tag);
+void llamaCppSetActiveVersion(const char *tag);
 void llamaCppInstallProgress(const char *stage, const char *message);
 void LlamaCppUpdateDismissed(void);
 void LlamaCppUpdateInstall(void);

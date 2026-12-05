@@ -401,6 +401,62 @@ func TestChecker_EvaluateAndUpdate(t *testing.T) {
 	}
 }
 
+func TestChecker_EffectiveCurrent(t *testing.T) {
+	tests := []struct {
+		name       string
+		currentTag string
+		effective  string // "" means EffectiveCurrent returns this or nil func
+		stateTag   string
+		wantNotify bool
+	}{
+		{
+			name:       "override matches latest, no update",
+			currentTag: "b11724-unsloth-ds41",
+			effective:  "b12966-mix-e49c75f",
+			stateTag:   "b12966-mix-e49c75f",
+			wantNotify: false,
+		},
+		{
+			name:       "override older than latest, update",
+			currentTag: "b11724-unsloth-ds41",
+			effective:  "b12966-mix-e49c75f",
+			stateTag:   "b13000-mix-abc1234",
+			wantNotify: true,
+		},
+		{
+			name:       "effective empty falls back to bundled",
+			currentTag: "b11724-unsloth-ds41",
+			effective:  "",
+			stateTag:   "b12966-mix-e49c75f",
+			wantNotify: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			notified := false
+			checker := &Checker{
+				CurrentTag: tt.currentTag,
+				OnUpdate: func(tag, url string) {
+					notified = true
+				},
+			}
+			if tt.effective != "" {
+				checker.EffectiveCurrent = func() string { return tt.effective }
+			} else {
+				checker.EffectiveCurrent = func() string { return "" }
+			}
+
+			state := State{LastKnownTag: tt.stateTag}
+			checker.evaluateAndUpdate(state, true)
+
+			if notified != tt.wantNotify {
+				t.Errorf("notified = %v, want %v", notified, tt.wantNotify)
+			}
+		})
+	}
+}
+
 func TestDismissCurrent(t *testing.T) {
 	tmpDir := t.TempDir()
 	statePath := filepath.Join(tmpDir, "state.json")

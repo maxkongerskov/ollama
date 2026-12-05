@@ -158,6 +158,7 @@ func InstallLlamaCppBackend() {
 		}
 
 		slog.Info("llama.cpp backend installed", "tag", tag)
+		LlamaCppSetActiveVersion(tag)
 		LlamaCppInstallProgress("done", tag)
 
 		// Restart the internal server so a freshly loaded model uses the
@@ -439,6 +440,15 @@ func main() {
 
 		checker := &llamacppcheck.Checker{
 			CurrentTag: currentTag,
+			// Compare against the active backend override when one is
+			// installed, so an up-to-date override suppresses the update
+			// notification instead of conflicting with the settings card.
+			EffectiveCurrent: func() string {
+				if tag := llamaoverride.ActiveTag(); tag != "" {
+					return tag
+				}
+				return currentTag
+			},
 			OnLatest: func(latestTag string) {
 				setLlamaLatestTag(latestTag)
 			},
@@ -452,6 +462,7 @@ func main() {
 		}
 		llamaChecker = checker
 		LlamaCppSetCurrentVersion(currentTag)
+		LlamaCppSetActiveVersion(llamaoverride.ActiveTag())
 		checker.Start(ctx)
 	}()
 

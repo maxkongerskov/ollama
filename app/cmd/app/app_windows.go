@@ -165,6 +165,11 @@ func LlamaCppSetCurrentVersion(tag string) {
 	slog.Debug("llama.cpp current version (Windows, ignoring)", "tag", tag)
 }
 
+// LlamaCppSetActiveVersion is a no-op on Windows (llama.cpp updates are macOS-only feature).
+func LlamaCppSetActiveVersion(tag string) {
+	slog.Debug("llama.cpp active version (Windows, ignoring)", "tag", tag)
+}
+
 // LlamaCppInstallProgress is a no-op on Windows (llama.cpp updates are macOS-only feature).
 func LlamaCppInstallProgress(stage, message string) {
 	slog.Debug("llama.cpp install progress (Windows, ignoring)", "stage", stage, "message", message)
