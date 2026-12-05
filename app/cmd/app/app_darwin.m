@@ -355,9 +355,175 @@ static NSImage *integrationAppIcon(NSString *appName,
 
 @end
 
+@interface LlamaUpdateMenuRow : NSButton
+@property(strong, nonatomic) NSView *controlSurface;
+@property(strong, nonatomic) NSTextField *updateTitleLabel;
+@property(strong, nonatomic) NSTextField *updateStatusLabel;
+@property(strong, nonatomic) NSButton *viewReleaseButton;
+@property(strong, nonatomic) NSButton *dismissButton;
+@property(strong, nonatomic) NSTrackingArea *hoverTrackingArea;
+@property(assign, nonatomic) BOOL pointerInside;
+- (instancetype)initWithTarget:(id)target
+                     viewAction:(SEL)viewAction
+                  dismissAction:(SEL)dismissAction;
+- (void)setCurrentTag:(NSString *)currentTag latestTag:(NSString *)latestTag;
+- (void)resetHover;
+@end
+
+@implementation LlamaUpdateMenuRow
+
+- (instancetype)initWithTarget:(id)target
+                     viewAction:(SEL)viewAction
+                  dismissAction:(SEL)dismissAction {
+    self = [super initWithFrame:NSMakeRect(0, 0, 310, 80)];
+    if (self) {
+        [self setButtonType:NSButtonTypeMomentaryChange];
+        [self setBordered:NO];
+        [self setTitle:@""];
+        [self setFocusRingType:NSFocusRingTypeNone];
+        [self setTarget:target];
+        [self setAction:viewAction];
+        [self setAccessibilityLabel:@"llama.cpp update available"];
+        [self setAccessibilityRole:NSAccessibilityButtonRole];
+
+        self.controlSurface = [[NSView alloc] initWithFrame:NSZeroRect];
+        [self.controlSurface setWantsLayer:YES];
+        self.controlSurface.layer.cornerRadius = 13;
+        [self.controlSurface setTranslatesAutoresizingMaskIntoConstraints:NO];
+
+        self.updateTitleLabel = [NSTextField labelWithString:@"llama.cpp update available"];
+        [self.updateTitleLabel setFont:[NSFont systemFontOfSize:13 weight:NSFontWeightSemibold]];
+        [self.updateTitleLabel setLineBreakMode:NSLineBreakByTruncatingTail];
+        [self.updateTitleLabel setTranslatesAutoresizingMaskIntoConstraints:NO];
+
+        self.updateStatusLabel = [NSTextField labelWithString:@""];
+        [self.updateStatusLabel setFont:[NSFont systemFontOfSize:11.5]];
+        [self.updateStatusLabel setLineBreakMode:NSLineBreakByTruncatingTail];
+        [self.updateStatusLabel setTranslatesAutoresizingMaskIntoConstraints:NO];
+
+        self.viewReleaseButton = [NSButton buttonWithTitle:@"View release"
+                                                    target:target
+                                                    action:viewAction];
+        [self.viewReleaseButton setBezelStyle:NSBezelStyleRounded];
+        [self.viewReleaseButton setControlSize:NSControlSizeSmall];
+        [self.viewReleaseButton setFont:[NSFont systemFontOfSize:11]];
+        [self.viewReleaseButton setFocusRingType:NSFocusRingTypeNone];
+        [self.viewReleaseButton setAccessibilityLabel:@"View llama.cpp release"];
+        [self.viewReleaseButton setTranslatesAutoresizingMaskIntoConstraints:NO];
+
+        self.dismissButton = [NSButton buttonWithTitle:@"Dismiss"
+                                                target:target
+                                            action:dismissAction];
+        [self.dismissButton setBezelStyle:NSBezelStyleRounded];
+        [self.dismissButton setControlSize:NSControlSizeSmall];
+        [self.dismissButton setFont:[NSFont systemFontOfSize:11]];
+        [self.dismissButton setFocusRingType:NSFocusRingTypeNone];
+        [self.dismissButton setAccessibilityLabel:@"Dismiss llama.cpp update"];
+        [self.dismissButton setTranslatesAutoresizingMaskIntoConstraints:NO];
+
+        [self addSubview:self.controlSurface];
+        [self addSubview:self.updateTitleLabel];
+        [self addSubview:self.updateStatusLabel];
+        [self addSubview:self.viewReleaseButton];
+        [self addSubview:self.dismissButton];
+        [NSLayoutConstraint activateConstraints:@[
+            [self.controlSurface.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:7],
+            [self.controlSurface.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-7],
+            [self.controlSurface.topAnchor constraintEqualToAnchor:self.topAnchor constant:3],
+            [self.controlSurface.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-3],
+            [self.updateTitleLabel.leadingAnchor constraintEqualToAnchor:self.controlSurface.leadingAnchor constant:12],
+            [self.updateTitleLabel.topAnchor constraintEqualToAnchor:self.controlSurface.topAnchor constant:9],
+            [self.updateTitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.controlSurface.trailingAnchor constant:-12],
+            [self.updateStatusLabel.leadingAnchor constraintEqualToAnchor:self.updateTitleLabel.leadingAnchor],
+            [self.updateStatusLabel.topAnchor constraintEqualToAnchor:self.updateTitleLabel.bottomAnchor constant:1],
+            [self.updateStatusLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.controlSurface.trailingAnchor constant:-12],
+            [self.viewReleaseButton.trailingAnchor constraintEqualToAnchor:self.controlSurface.trailingAnchor constant:-10],
+            [self.viewReleaseButton.bottomAnchor constraintEqualToAnchor:self.controlSurface.bottomAnchor constant:-9],
+            [self.dismissButton.trailingAnchor constraintEqualToAnchor:self.viewReleaseButton.leadingAnchor constant:-8],
+            [self.dismissButton.centerYAnchor constraintEqualToAnchor:self.viewReleaseButton.centerYAnchor],
+        ]];
+    }
+    return self;
+}
+
+- (void)setCurrentTag:(NSString *)currentTag latestTag:(NSString *)latestTag {
+    NSString *current = currentTag.length > 0 ? currentTag : @"unknown";
+    NSString *latest = latestTag.length > 0 ? latestTag : @"latest";
+    self.updateStatusLabel.stringValue =
+        [NSString stringWithFormat:@"%@ → %@ · rebuild required", current, latest];
+}
+
+- (NSView *)hitTest:(NSPoint)point {
+    if (!NSPointInRect(point, self.bounds)) {
+        return nil;
+    }
+    if (NSPointInRect(point, self.viewReleaseButton.frame)) {
+        return self.viewReleaseButton;
+    }
+    if (NSPointInRect(point, self.dismissButton.frame)) {
+        return self.dismissButton;
+    }
+    return self;
+}
+
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (self.hoverTrackingArea != nil) {
+        [self removeTrackingArea:self.hoverTrackingArea];
+    }
+    self.hoverTrackingArea = [[NSTrackingArea alloc]
+        initWithRect:NSZeroRect
+             options:NSTrackingMouseEnteredAndExited |
+                     NSTrackingActiveAlways |
+                     NSTrackingInVisibleRect
+               owner:self
+            userInfo:nil];
+    [self addTrackingArea:self.hoverTrackingArea];
+}
+
+- (void)mouseEntered:(NSEvent *)event {
+    (void)event;
+    self.pointerInside = YES;
+    [self updateAppearance];
+}
+
+- (void)mouseExited:(NSEvent *)event {
+    (void)event;
+    self.pointerInside = NO;
+    [self updateAppearance];
+}
+
+- (void)resetHover {
+    self.pointerInside = NO;
+    [self updateAppearance];
+}
+
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    [self updateAppearance];
+}
+
+- (void)updateAppearance {
+    BOOL hovered = self.pointerInside && self.enabled;
+    NSColor *surfaceColor = hovered
+        ? [[NSColor labelColor] colorWithAlphaComponent:0.08]
+        : [NSColor clearColor];
+    self.controlSurface.layer.backgroundColor = surfaceColor.CGColor;
+    self.updateTitleLabel.textColor = [NSColor labelColor];
+    self.updateStatusLabel.textColor = [NSColor secondaryLabelColor];
+}
+
+@end
+
 @interface AppDelegate () <NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, NSMenuDelegate, NSURLSessionDownloadDelegate>
 @property(strong, nonatomic) NSStatusItem *statusItem;
 @property(assign, nonatomic) BOOL updateAvailable;
+@property(assign, nonatomic) BOOL llamaUpdateAvailable;
+@property(strong, nonatomic) NSMenuItem *llamaUpdateMenuItem;
+@property(strong, nonatomic) LlamaUpdateMenuRow *llamaUpdateRow;
+@property(copy, nonatomic) NSString *llamaUpdateURL;
+@property(copy, nonatomic) NSString *llamaCurrentTag;
+@property(strong, nonatomic) NSMenuItem *llamaVersionMenuItem;
 @property(assign, nonatomic) BOOL systemShutdownInProgress;
 @property(strong, nonatomic) NSMenuItem *updateAvailableMenuItem;
 @property(strong, nonatomic) NSMenuItem *restartMenuItem;
@@ -516,7 +682,29 @@ static NSImage *ollamaApplicationIcon(void) {
     [menu addItemWithTitle:@"Settings"
                     action:@selector(settingsUI)
              keyEquivalent:@","];
+
+    self.llamaVersionMenuItem =
+        [[NSMenuItem alloc] initWithTitle:@"llama.cpp"
+                                   action:@selector(openLlamaCppRepo:)
+                            keyEquivalent:@""];
+    [self.llamaVersionMenuItem setTarget:self];
+    [self.llamaVersionMenuItem setHidden:YES];
+    [menu addItem:self.llamaVersionMenuItem];
+
     [menu addItem:[NSMenuItem separatorItem]];
+
+    self.llamaUpdateMenuItem =
+        [[NSMenuItem alloc] initWithTitle:@"llama.cpp update"
+                                   action:nil
+                            keyEquivalent:@""];
+    [self.llamaUpdateMenuItem setEnabled:YES];
+    [self.llamaUpdateMenuItem setHidden:YES];
+    self.llamaUpdateRow = [[LlamaUpdateMenuRow alloc]
+        initWithTarget:self
+            viewAction:@selector(viewLlamaRelease:)
+         dismissAction:@selector(dismissLlamaUpdate:)];
+    [self.llamaUpdateMenuItem setView:self.llamaUpdateRow];
+    [menu addItem:self.llamaUpdateMenuItem];
 
     self.updateAvailableMenuItem =
         [[NSMenuItem alloc] initWithTitle:@"An update is available"
@@ -743,12 +931,51 @@ static NSImage *ollamaApplicationIcon(void) {
     if (menu == self.statusItem.menu) {
         [self.claudeAppRow resetHover];
         [self.codexAppRow resetHover];
+        [self.llamaUpdateRow resetHover];
     }
 }
 
 - (void)showUpdateAvailable {
     self.updateAvailable = YES;
     [self refreshStatusItem];
+}
+
+- (void)showLlamaCppUpdate:(NSString *)tag url:(NSString *)urlString {
+    self.llamaUpdateAvailable = YES;
+    self.llamaUpdateURL = urlString;
+    [self.llamaUpdateRow setCurrentTag:self.llamaCurrentTag latestTag:tag];
+    [self.llamaUpdateMenuItem setHidden:NO];
+    [self refreshStatusItem];
+}
+
+- (void)viewLlamaRelease:(id)sender {
+    (void)sender;
+    [self.statusItem.menu cancelTracking];
+    NSString *urlString = self.llamaUpdateURL;
+    if (urlString.length == 0) {
+        urlString = @"https://github.com/unslothai/llama.cpp/releases";
+    }
+    NSURL *url = [NSURL URLWithString:urlString];
+    if (url != nil) {
+        [[NSWorkspace sharedWorkspace] openURL:url];
+    }
+}
+
+- (void)dismissLlamaUpdate:(id)sender {
+    (void)sender;
+    [self.statusItem.menu cancelTracking];
+    self.llamaUpdateAvailable = NO;
+    [self.llamaUpdateMenuItem setHidden:YES];
+    [self refreshStatusItem];
+    LlamaCppUpdateDismissed();
+}
+
+- (void)openLlamaCppRepo:(id)sender {
+    (void)sender;
+    NSURL *url = [NSURL URLWithString:@"https://github.com/maxkongerskov/llama.cpp"];
+    if (url != nil) {
+        [[NSWorkspace sharedWorkspace] openURL:url];
+    }
 }
 
 - (void)aboutOllama {
@@ -1496,7 +1723,7 @@ didCompleteWithError:(NSError *)error {
     NSAppearance *appearance = self.statusItem.button.effectiveAppearance;
     NSString *appearanceName = (NSString *)(appearance.name);
     NSString *iconName = @"ollama";
-    if (self.updateAvailable) {
+    if (self.updateAvailable || self.llamaUpdateAvailable) {
         iconName = [iconName stringByAppendingString:@"Update"];
     }
     if ([appearanceName containsString:@"Dark"]) {
@@ -2287,6 +2514,26 @@ int installSymlink(const char *cliPath) {
 void updateAvailable() {
     dispatch_async(dispatch_get_main_queue(), ^{
       [appDelegate showUpdateAvailable];
+    });
+}
+
+void llamaCppUpdateAvailable(const char *latestTag, const char *releaseURL) {
+    NSString *tag = latestTag != NULL ? [NSString stringWithUTF8String:latestTag] : @"";
+    NSString *url = releaseURL != NULL ? [NSString stringWithUTF8String:releaseURL] : @"";
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [appDelegate showLlamaCppUpdate:tag url:url];
+    });
+}
+
+void llamaCppSetCurrentVersion(const char *tag) {
+    NSString *version = tag != NULL ? [NSString stringWithUTF8String:tag] : @"";
+    dispatch_async(dispatch_get_main_queue(), ^{
+        appDelegate.llamaCurrentTag = version;
+        if (version.length > 0) {
+            appDelegate.llamaVersionMenuItem.title =
+                [NSString stringWithFormat:@"llama.cpp %@", version];
+            [appDelegate.llamaVersionMenuItem setHidden:NO];
+        }
     });
 }
 

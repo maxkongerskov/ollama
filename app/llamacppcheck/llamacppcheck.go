@@ -252,6 +252,33 @@ func (c *Checker) evaluateAndUpdate(state State, notify bool) {
 	}
 }
 
+// DismissCurrent marks the latest known tag as dismissed and persists it.
+// Subsequent evaluations suppress notification while LastKnownTag == DismissedTag;
+// a newer release re-notifies.
+func (c *Checker) DismissCurrent() {
+	if c.StatePath == "" {
+		c.StatePath = DefaultStatePath()
+	}
+
+	state, err := LoadState(c.StatePath)
+	if err != nil {
+		slog.Warn("llamacppcheck: failed to load state for dismissal", "error", err)
+	}
+
+	if state.LastKnownTag == "" {
+		slog.Debug("llamacppcheck: nothing to dismiss (no known tag)")
+		return
+	}
+
+	state.DismissedTag = state.LastKnownTag
+	if err := SaveState(c.StatePath, state); err != nil {
+		slog.Warn("llamacppcheck: failed to persist dismissal", "error", err)
+		return
+	}
+
+	slog.Info("llamacppcheck: update dismissed", "tag", state.DismissedTag)
+}
+
 // fetchLatestRelease queries GitHub for the latest llama.cpp release.
 // Returns tag, URL, ETag, and error. If etag is provided and matches, returns 304 (empty tag, nil error).
 func (c *Checker) fetchLatestRelease(ctx context.Context, etag string) (tag, url, newEtag string, err error) {

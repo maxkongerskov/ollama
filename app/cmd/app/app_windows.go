@@ -160,6 +160,11 @@ func LlamaCppUpdateAvailable(latestTag, releaseURL string) error {
 	return nil
 }
 
+// LlamaCppSetCurrentVersion is a no-op on Windows (llama.cpp updates are macOS-only feature).
+func LlamaCppSetCurrentVersion(tag string) {
+	slog.Debug("llama.cpp current version (Windows, ignoring)", "tag", tag)
+}
+
 func UpdateAvailable(ver string) error {
 	if app.t == nil {
 		slog.Debug("tray not yet initialized, skipping update notification")

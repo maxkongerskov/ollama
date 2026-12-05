@@ -40,6 +40,17 @@ var (
 	appStore     *store.Store
 )
 
+// llamaChecker is the active llama.cpp update checker, set once at startup.
+// The UI dismiss action calls DismissLlamaCppUpdate to persist the dismissal.
+var llamaChecker *llamacppcheck.Checker
+
+// DismissLlamaCppUpdate marks the latest known llama.cpp release as dismissed.
+func DismissLlamaCppUpdate() {
+	if llamaChecker != nil {
+		llamaChecker.DismissCurrent()
+	}
+}
+
 var debug = strings.EqualFold(os.Getenv("OLLAMA_DEBUG"), "true") || os.Getenv("OLLAMA_DEBUG") == "1"
 
 var (
@@ -317,12 +328,14 @@ func main() {
 		checker := &llamacppcheck.Checker{
 			CurrentTag: currentTag,
 			OnUpdate: func(latestTag, releaseURL string) {
-				// Callback when a newer llama.cpp release is found
 				slog.Info("llama.cpp update available", "latest", latestTag, "current", currentTag)
-				// For now, just log - Phase 2 will wire this to the UI
-				// LlamaCppUpdateAvailable(latestTag, releaseURL)
+				if err := LlamaCppUpdateAvailable(latestTag, releaseURL); err != nil {
+					slog.Warn("llama.cpp update notification failed", "error", err)
+				}
 			},
 		}
+		llamaChecker = checker
+		LlamaCppSetCurrentVersion(currentTag)
 		checker.Start(ctx)
 	}()
 

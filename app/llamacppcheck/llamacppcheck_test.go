@@ -401,6 +401,72 @@ func TestChecker_EvaluateAndUpdate(t *testing.T) {
 	}
 }
 
+func TestDismissCurrent(t *testing.T) {
+	tmpDir := t.TempDir()
+	statePath := filepath.Join(tmpDir, "state.json")
+
+	// Seed state with a known tag
+	original := State{
+		LastChecked:  time.Now(),
+		LastKnownTag: "b12966-mix-e49c75f",
+	}
+	if err := SaveState(statePath, original); err != nil {
+		t.Fatalf("SaveState failed: %v", err)
+	}
+
+	checker := &Checker{
+		CurrentTag: "b11724-unsloth-ds41",
+		StatePath:  statePath,
+	}
+	checker.DismissCurrent()
+
+	loaded, err := LoadState(statePath)
+	if err != nil {
+		t.Fatalf("LoadState failed: %v", err)
+	}
+	if loaded.DismissedTag != "b12966-mix-e49c75f" {
+		t.Errorf("DismissedTag = %q, want %q",
+			loaded.DismissedTag, "b12966-mix-e49c75f")
+	}
+
+	// After dismissal, evaluation should not notify
+	notified := false
+	checker.OnUpdate = func(tag, url string) { notified = true }
+	checker.evaluateAndUpdate(loaded, true)
+	if notified {
+		t.Error("should not notify after dismissing the same tag")
+	}
+
+	// A newer release should re-notify despite the dismissal
+	newer := loaded
+	newer.LastKnownTag = "b13000-mix-abc1234"
+	notified = false
+	checker.evaluateAndUpdate(newer, true)
+	if !notified {
+		t.Error("should notify again for a newer release after dismissal")
+	}
+}
+
+func TestDismissCurrentNoKnownTag(t *testing.T) {
+	tmpDir := t.TempDir()
+	statePath := filepath.Join(tmpDir, "state.json")
+
+	checker := &Checker{
+		CurrentTag: "b11724-unsloth-ds41",
+		StatePath:  statePath,
+	}
+	// Should not panic or write a dismissed tag when there's nothing known
+	checker.DismissCurrent()
+
+	loaded, err := LoadState(statePath)
+	if err != nil {
+		t.Fatalf("LoadState failed: %v", err)
+	}
+	if loaded.DismissedTag != "" {
+		t.Errorf("DismissedTag = %q, want empty", loaded.DismissedTag)
+	}
+}
+
 func TestDefaultStatePath(t *testing.T) {
 	path := DefaultStatePath()
 

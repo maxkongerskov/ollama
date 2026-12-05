@@ -516,6 +516,30 @@ func UpdateAvailable(ver string) error {
 	return nil
 }
 
+// LlamaCppUpdateAvailable shows the llama.cpp update card in the menu bar.
+func LlamaCppUpdateAvailable(latestTag, releaseURL string) error {
+	slog.Debug("llama.cpp update detected, adjusting menu", "tag", latestTag)
+	tag := C.CString(latestTag)
+	defer C.free(unsafe.Pointer(tag))
+	url := C.CString(releaseURL)
+	defer C.free(unsafe.Pointer(url))
+	C.llamaCppUpdateAvailable(tag, url)
+	return nil
+}
+
+// LlamaCppSetCurrentVersion publishes the running llama.cpp tag to the menu UI.
+func LlamaCppSetCurrentVersion(tag string) {
+	ctag := C.CString(tag)
+	defer C.free(unsafe.Pointer(ctag))
+	C.llamaCppSetCurrentVersion(ctag)
+}
+
+//export LlamaCppUpdateDismissed
+func LlamaCppUpdateDismissed() {
+	slog.Debug("llama.cpp update dismissed in UI, persisting")
+	DismissLlamaCppUpdate()
+}
+
 func osRun(_ func(), hasCompletedFirstRun, startHidden, showOnboarding bool, _ string) {
 	handoffSignal := make(chan os.Signal, 1)
 	handoffDone := make(chan struct{})
