@@ -286,9 +286,12 @@ _build_macapp() {
     # update the modified date of the app bundle to now
     touch dist/Ollama.app
 
+    # Read llama.cpp version pin and inject via ldflags
+    LLAMA_CPP_VERSION=$(cat LLAMA_CPP_VERSION | tr -d '[:space:]')
+
     go clean -cache
-    GOARCH=amd64 CGO_ENABLED=1 GOOS=darwin go build -o dist/darwin-app-amd64 -ldflags="-s -w -X=github.com/ollama/ollama/app/version.Version=${VERSION}" ./app/cmd/app
-    GOARCH=arm64 CGO_ENABLED=1 GOOS=darwin go build -o dist/darwin-app-arm64 -ldflags="-s -w -X=github.com/ollama/ollama/app/version.Version=${VERSION}" ./app/cmd/app
+    GOARCH=amd64 CGO_ENABLED=1 GOOS=darwin go build -o dist/darwin-app-amd64 -ldflags="-s -w -X=github.com/ollama/ollama/app/version.Version=${VERSION} -X=github.com/ollama/ollama/app/version.LlamaCPPVersion=${LLAMA_CPP_VERSION}" ./app/cmd/app
+    GOARCH=arm64 CGO_ENABLED=1 GOOS=darwin go build -o dist/darwin-app-arm64 -ldflags="-s -w -X=github.com/ollama/ollama/app/version.Version=${VERSION} -X=github.com/ollama/ollama/app/version.LlamaCPPVersion=${LLAMA_CPP_VERSION}" ./app/cmd/app
     mkdir -p dist/Ollama.app/Contents/MacOS
     _lipo_universal dist/Ollama.app/Contents/MacOS/Ollama dist/darwin-app-amd64 dist/darwin-app-arm64
     rm -f dist/darwin-app-amd64 dist/darwin-app-arm64

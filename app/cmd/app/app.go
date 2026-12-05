@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"syscall"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/ollama/ollama/app/auth"
+	"github.com/ollama/ollama/app/llamacppcheck"
 	"github.com/ollama/ollama/app/logrotate"
 	"github.com/ollama/ollama/app/server"
 	"github.com/ollama/ollama/app/store"
@@ -293,6 +295,36 @@ func main() {
 	}()
 
 	upd.StartBackgroundUpdaterChecker(ctx, UpdateAvailable)
+
+	// Start llama.cpp update checker (checks unslothai/llama.cpp releases)
+	go func() {
+		// Determine current llama.cpp tag from build-time embed or version fallback
+		currentTag := version.LlamaCPPVersion
+		if currentTag == "" {
+			// Fallback: extract bNNNNN from version.Version (e.g. "v0.40.5-b11724-ds41.3")
+			forkLlamaRev := regexp.MustCompile(`(?:^|-)b([0-9]+)(?:-|$)`)
+			if m := forkLlamaRev.FindStringSubmatch(version.Version); m != nil {
+				currentTag = "b" + m[1]
+				slog.Debug("llamacppcheck: using fallback tag from version", "tag", currentTag)
+			}
+		}
+
+		if currentTag == "" {
+			slog.Info("llamacppcheck: no llama.cpp version available, checker disabled")
+			return
+		}
+
+		checker := &llamacppcheck.Checker{
+			CurrentTag: currentTag,
+			OnUpdate: func(latestTag, releaseURL string) {
+				// Callback when a newer llama.cpp release is found
+				slog.Info("llama.cpp update available", "latest", latestTag, "current", currentTag)
+				// For now, just log - Phase 2 will wire this to the UI
+				// LlamaCppUpdateAvailable(latestTag, releaseURL)
+			},
+		}
+		checker.Start(ctx)
+	}()
 
 	// Check for pending updates on startup (show tray notification if update is ready)
 	if updater.IsUpdatePending() {

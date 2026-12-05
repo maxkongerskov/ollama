@@ -154,6 +154,12 @@ func handleURLSchemeRequest(urlScheme string) {
 	handleURLSchemeInCurrentInstance(urlScheme)
 }
 
+// LlamaCppUpdateAvailable is a no-op on Windows (llama.cpp updates are macOS-only feature).
+func LlamaCppUpdateAvailable(latestTag, releaseURL string) error {
+	slog.Debug("llama.cpp update available (Windows, ignoring)", "tag", latestTag)
+	return nil
+}
+
 func UpdateAvailable(ver string) error {
 	if app.t == nil {
 		slog.Debug("tray not yet initialized, skipping update notification")
