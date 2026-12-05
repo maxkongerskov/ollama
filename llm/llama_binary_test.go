@@ -173,3 +173,42 @@ func TestLlamaCppBinarySearchPrefersPlatformBuildOutput(t *testing.T) {
 		t.Fatalf("findLlamaCppBinary = %q, want %q", got, cudaBin)
 	}
 }
+
+func TestLlamaCppBinarySearchPrefersOverride(t *testing.T) {
+	root := t.TempDir()
+	overrideDir := filepath.Join(root, "override")
+	bundledDir := filepath.Join(root, "darwin", "lib", "ollama")
+	if err := os.MkdirAll(overrideDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(bundledDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	search := llamaCppBinarySearch{
+		libOllamaPath: bundledDir,
+		executable:    filepath.Join(root, "darwin", "ollama"),
+		goos:          "darwin",
+		goarch:        "arm64",
+		overrideDir:   overrideDir,
+	}
+
+	candidates := llamaCppBinaryCandidates("llama-server", search)
+	if len(candidates) == 0 {
+		t.Fatal("no candidates")
+	}
+	want := filepath.Join(overrideDir, "llama-server")
+	if candidates[0] != want {
+		t.Errorf("first candidate = %q, want override %q", candidates[0], want)
+	}
+	if !slices.Contains(candidates, filepath.Join(bundledDir, "llama-server")) {
+		t.Error("bundled candidate missing (fallback required)")
+	}
+
+	// Empty overrideDir falls back to bundled layout only.
+	search.overrideDir = ""
+	candidates = llamaCppBinaryCandidates("llama-server", search)
+	if candidates[0] == want {
+		t.Error("override candidate present with empty overrideDir")
+	}
+}

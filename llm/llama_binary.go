@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ollama/ollama/internal/llamaoverride"
 	"github.com/ollama/ollama/ml"
 )
 
@@ -16,6 +17,9 @@ type llamaCppBinarySearch struct {
 	workingDir    string
 	goos          string
 	goarch        string
+	// overrideDir is a user-installed backend directory that takes
+	// precedence over all bundled locations ("" = no override).
+	overrideDir string
 }
 
 func defaultLlamaCppBinarySearch() llamaCppBinarySearch {
@@ -33,6 +37,7 @@ func defaultLlamaCppBinarySearch() llamaCppBinarySearch {
 		workingDir:    workingDir,
 		goos:          runtime.GOOS,
 		goarch:        runtime.GOARCH,
+		overrideDir:   llamaoverride.ActiveDir(),
 	}
 }
 
@@ -70,6 +75,12 @@ func llamaCppBinaryCandidates(name string, search llamaCppBinarySearch) []string
 			candidates = append(candidates, path)
 		}
 	}
+
+	// A user-installed backend override (see internal/llamaoverride) takes
+	// precedence over the bundled llama.cpp binaries. An empty overrideDir
+	// (no override active) is skipped by add(), so the bundled backend
+	// remains the fallback.
+	add(search.overrideDir)
 
 	add(search.libOllamaPath)
 

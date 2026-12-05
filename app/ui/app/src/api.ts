@@ -720,3 +720,38 @@ export async function loadModel(model: string): Promise<void> {
     stream: false,
   });
 }
+
+/** llama.cpp backend update/install status (fork feature). */
+export type LlamaCppStatus = {
+  /** Tag compiled into the fork build (e.g. "b11724-unsloth-ds41"). */
+  bundled: string;
+  /** Installed override tag in use, or "" when running the bundled backend. */
+  active: string;
+  /** Latest known unslothai/llama.cpp release tag. */
+  latest: string;
+  /** True when a release newer than the bundled build is known. */
+  update: boolean;
+  /** True while a backend install is running. */
+  updating: boolean;
+  /** Last install error, if any. */
+  error?: string;
+  /** Installed override tags. */
+  installed?: string[];
+};
+
+export async function getLlamaCppStatus(): Promise<LlamaCppStatus> {
+  const response = await fetch(`${API_BASE}/api/v1/llamacpp`);
+  if (!response.ok) {
+    throw new Error("Failed to fetch llama.cpp status");
+  }
+  return response.json();
+}
+
+export async function installLlamaCppBackend(): Promise<void> {
+  const response = await fetch(`${API_BASE}/api/v1/llamacpp/install`, {
+    method: "POST",
+  });
+  if (!response.ok) {
+    throw new Error("Failed to start llama.cpp backend install");
+  }
+}

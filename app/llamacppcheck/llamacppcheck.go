@@ -124,10 +124,11 @@ func DefaultStatePath() string {
 
 // Checker periodically checks for newer llama.cpp releases.
 type Checker struct {
-	CurrentTag  string // Current llama.cpp tag (e.g. "b11724-unsloth-ds41")
-	StatePath   string // Path to state file (defaults to DefaultStatePath())
-	Client      *http.Client
-	OnUpdate    func(latestTag, releaseURL string) // Called when a newer release is found
+	CurrentTag string // Current llama.cpp tag (e.g. "b11724-unsloth-ds41")
+	StatePath  string // Path to state file (defaults to DefaultStatePath())
+	Client     *http.Client
+	OnUpdate   func(latestTag, releaseURL string) // Called when a newer release is found
+	OnLatest   func(latestTag string)             // Called on every evaluation with the latest known tag
 }
 
 // GitHubRelease represents a GitHub release API response.
@@ -222,6 +223,12 @@ func (c *Checker) checkAndSave(ctx context.Context, state *State) {
 
 // evaluateAndUpdate checks if the latest tag is newer and notifies via callback.
 func (c *Checker) evaluateAndUpdate(state State, notify bool) {
+	// Report the latest known tag regardless of update status so UI can
+	// display it (settings row, install target).
+	if c.OnLatest != nil && state.LastKnownTag != "" {
+		c.OnLatest(state.LastKnownTag)
+	}
+
 	if c.CurrentTag == "" {
 		slog.Debug("llamacppcheck: no current tag, skipping evaluation")
 		return

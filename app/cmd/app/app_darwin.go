@@ -540,6 +540,21 @@ func LlamaCppUpdateDismissed() {
 	DismissLlamaCppUpdate()
 }
 
+// LlamaCppInstallProgress forwards backend install progress to the macOS UI.
+func LlamaCppInstallProgress(stage, message string) {
+	s := C.CString(stage)
+	defer C.free(unsafe.Pointer(s))
+	m := C.CString(message)
+	defer C.free(unsafe.Pointer(m))
+	C.llamaCppInstallProgress(s, m)
+}
+
+//export LlamaCppUpdateInstall
+func LlamaCppUpdateInstall() {
+	slog.Debug("llama.cpp backend install requested from UI")
+	InstallLlamaCppBackend()
+}
+
 func osRun(_ func(), hasCompletedFirstRun, startHidden, showOnboarding bool, _ string) {
 	handoffSignal := make(chan os.Signal, 1)
 	handoffDone := make(chan struct{})

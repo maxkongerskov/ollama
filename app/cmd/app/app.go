@@ -19,12 +19,15 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/ollama/ollama/app/auth"
 	"github.com/ollama/ollama/app/llamacppcheck"
+	"github.com/ollama/ollama/internal/llamaoverride"
 	"github.com/ollama/ollama/app/logrotate"
 	"github.com/ollama/ollama/app/server"
 	"github.com/ollama/ollama/app/store"
@@ -49,6 +52,120 @@ func DismissLlamaCppUpdate() {
 	if llamaChecker != nil {
 		llamaChecker.DismissCurrent()
 	}
+}
+
+// llamaCppBundledTag returns the llama.cpp tag compiled into this fork's
+// build, from the build-time embed or extracted from the version string.
+func llamaCppBundledTag() string {
+	if version.LlamaCPPVersion != "" {
+		return version.LlamaCPPVersion
+	}
+	forkLlamaRev := regexp.MustCompile(`(?:^|-)b([0-9]+)(?:-|$)`)
+	if m := forkLlamaRev.FindStringSubmatch(version.Version); m != nil {
+		return "b" + m[1]
+	}
+	return ""
+}
+
+// LlamaCppStatus is the snapshot exposed to the settings UI.
+type LlamaCppStatus struct {
+	Bundled   string   `json:"bundled"`             // tag compiled into the fork build
+	Active    string   `json:"active"`              // installed override tag ("" = bundled)
+	Latest    string   `json:"latest"`              // latest known unsloth release tag
+	Update    bool     `json:"update"`              // a newer release than bundled is known
+	Updating  bool     `json:"updating"`            // an install is in progress
+	Error     string   `json:"error,omitempty"`     // last install error
+	Installed []string `json:"installed,omitempty"` // installed override tags
+}
+
+var (
+	llamaLatestTagMu    sync.Mutex
+	llamaLatestTag      string
+	llamaUpdating       atomic.Bool
+	llamaInstallErrMu   sync.Mutex
+	llamaInstallErr     string
+	llamaServerRestart  func() // set at startup; restarts the internal ollama server
+)
+
+// LlamaCppGetStatus returns the current llama.cpp update/install state.
+func LlamaCppGetStatus() LlamaCppStatus {
+	llamaLatestTagMu.Lock()
+	latest := llamaLatestTag
+	llamaLatestTagMu.Unlock()
+
+	llamaInstallErrMu.Lock()
+	errMsg := llamaInstallErr
+	llamaInstallErrMu.Unlock()
+
+	bundled := llamaCppBundledTag()
+	installed, _ := llamaoverride.InstalledTags()
+
+	return LlamaCppStatus{
+		Bundled:   bundled,
+		Active:    llamaoverride.ActiveTag(),
+		Latest:    latest,
+		Update:    latest != "" && bundled != "" && llamacppcheck.IsNewer(latest, bundled),
+		Updating:  llamaUpdating.Load(),
+		Error:     errMsg,
+		Installed: installed,
+	}
+}
+
+// setLlamaLatestTag records the latest release tag seen by the checker.
+func setLlamaLatestTag(tag string) {
+	llamaLatestTagMu.Lock()
+	llamaLatestTag = tag
+	llamaLatestTagMu.Unlock()
+}
+
+func setLlamaInstallErr(msg string) {
+	llamaInstallErrMu.Lock()
+	llamaInstallErr = msg
+	llamaInstallErrMu.Unlock()
+}
+
+// InstallLlamaCppBackend downloads, verifies, and activates the latest known
+// llama.cpp release as an in-place backend override. Runs asynchronously;
+// progress is reported via LlamaCppInstallProgress.
+func InstallLlamaCppBackend() {
+	llamaLatestTagMu.Lock()
+	tag := llamaLatestTag
+	llamaLatestTagMu.Unlock()
+
+	if tag == "" {
+		setLlamaInstallErr("no llama.cpp release known yet")
+		LlamaCppInstallProgress("error", "no llama.cpp release known yet")
+		return
+	}
+	if !llamaUpdating.CompareAndSwap(false, true) {
+		return // install already running
+	}
+	setLlamaInstallErr("")
+
+	go func() {
+		defer llamaUpdating.Store(false)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer cancel()
+
+		err := llamacppcheck.Install(ctx, tag, func(p llamacppcheck.InstallProgress) {
+			LlamaCppInstallProgress(p.Stage, p.Message)
+		})
+		if err != nil {
+			slog.Warn("llama.cpp backend install failed", "error", err)
+			setLlamaInstallErr(err.Error())
+			LlamaCppInstallProgress("error", err.Error())
+			return
+		}
+
+		slog.Info("llama.cpp backend installed", "tag", tag)
+		LlamaCppInstallProgress("done", tag)
+
+		// Restart the internal server so a freshly loaded model uses the
+		// new backend immediately instead of waiting for the next load.
+		if llamaServerRestart != nil {
+			llamaServerRestart()
+		}
+	}()
 }
 
 var debug = strings.EqualFold(os.Getenv("OLLAMA_DEBUG"), "true") || os.Getenv("OLLAMA_DEBUG") == "1"
@@ -288,7 +405,12 @@ func main() {
 		UpdateAvailableFunc: func() {
 			UpdateAvailable("")
 		},
+		LlamaCppStatusFunc:  func() any { return LlamaCppGetStatus() },
+		LlamaCppInstallFunc: InstallLlamaCppBackend,
 	}
+	// Allow the llama.cpp backend installer to restart the internal server
+	// so a newly activated override takes effect immediately.
+	llamaServerRestart = uiServer.Restart
 
 	srv := &http.Server{
 		Handler: uiServer.Handler(),
@@ -309,17 +431,7 @@ func main() {
 
 	// Start llama.cpp update checker (checks unslothai/llama.cpp releases)
 	go func() {
-		// Determine current llama.cpp tag from build-time embed or version fallback
-		currentTag := version.LlamaCPPVersion
-		if currentTag == "" {
-			// Fallback: extract bNNNNN from version.Version (e.g. "v0.40.5-b11724-ds41.3")
-			forkLlamaRev := regexp.MustCompile(`(?:^|-)b([0-9]+)(?:-|$)`)
-			if m := forkLlamaRev.FindStringSubmatch(version.Version); m != nil {
-				currentTag = "b" + m[1]
-				slog.Debug("llamacppcheck: using fallback tag from version", "tag", currentTag)
-			}
-		}
-
+		currentTag := llamaCppBundledTag()
 		if currentTag == "" {
 			slog.Info("llamacppcheck: no llama.cpp version available, checker disabled")
 			return
@@ -327,8 +439,12 @@ func main() {
 
 		checker := &llamacppcheck.Checker{
 			CurrentTag: currentTag,
+			OnLatest: func(latestTag string) {
+				setLlamaLatestTag(latestTag)
+			},
 			OnUpdate: func(latestTag, releaseURL string) {
 				slog.Info("llama.cpp update available", "latest", latestTag, "current", currentTag)
+				setLlamaLatestTag(latestTag)
 				if err := LlamaCppUpdateAvailable(latestTag, releaseURL); err != nil {
 					slog.Warn("llama.cpp update notification failed", "error", err)
 				}

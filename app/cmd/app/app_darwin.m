@@ -359,22 +359,26 @@ static NSImage *integrationAppIcon(NSString *appName,
 @property(strong, nonatomic) NSView *controlSurface;
 @property(strong, nonatomic) NSTextField *updateTitleLabel;
 @property(strong, nonatomic) NSTextField *updateStatusLabel;
+@property(strong, nonatomic) NSButton *updateBackendButton;
 @property(strong, nonatomic) NSButton *viewReleaseButton;
 @property(strong, nonatomic) NSButton *dismissButton;
 @property(strong, nonatomic) NSTrackingArea *hoverTrackingArea;
 @property(assign, nonatomic) BOOL pointerInside;
 - (instancetype)initWithTarget:(id)target
-                     viewAction:(SEL)viewAction
-                  dismissAction:(SEL)dismissAction;
+                    updateAction:(SEL)updateAction
+                       viewAction:(SEL)viewAction
+                    dismissAction:(SEL)dismissAction;
 - (void)setCurrentTag:(NSString *)currentTag latestTag:(NSString *)latestTag;
+- (void)setInstallState:(NSString *)stage message:(NSString *)message;
 - (void)resetHover;
 @end
 
 @implementation LlamaUpdateMenuRow
 
 - (instancetype)initWithTarget:(id)target
-                     viewAction:(SEL)viewAction
-                  dismissAction:(SEL)dismissAction {
+                  updateAction:(SEL)updateAction
+                    viewAction:(SEL)viewAction
+                 dismissAction:(SEL)dismissAction {
     self = [super initWithFrame:NSMakeRect(0, 0, 310, 80)];
     if (self) {
         [self setButtonType:NSButtonTypeMomentaryChange];
@@ -401,6 +405,17 @@ static NSImage *integrationAppIcon(NSString *appName,
         [self.updateStatusLabel setLineBreakMode:NSLineBreakByTruncatingTail];
         [self.updateStatusLabel setTranslatesAutoresizingMaskIntoConstraints:NO];
 
+        self.updateBackendButton = [NSButton buttonWithTitle:@"Update backend"
+                                                      target:target
+                                                      action:updateAction];
+        [self.updateBackendButton setBezelStyle:NSBezelStyleRounded];
+        [self.updateBackendButton setControlSize:NSControlSizeSmall];
+        [self.updateBackendButton setFont:[NSFont systemFontOfSize:11 weight:NSFontWeightSemibold]];
+        [self.updateBackendButton setKeyEquivalent:@"\r"];
+        [self.updateBackendButton setFocusRingType:NSFocusRingTypeNone];
+        [self.updateBackendButton setAccessibilityLabel:@"Update llama.cpp backend"];
+        [self.updateBackendButton setTranslatesAutoresizingMaskIntoConstraints:NO];
+
         self.viewReleaseButton = [NSButton buttonWithTitle:@"View release"
                                                     target:target
                                                     action:viewAction];
@@ -424,6 +439,7 @@ static NSImage *integrationAppIcon(NSString *appName,
         [self addSubview:self.controlSurface];
         [self addSubview:self.updateTitleLabel];
         [self addSubview:self.updateStatusLabel];
+        [self addSubview:self.updateBackendButton];
         [self addSubview:self.viewReleaseButton];
         [self addSubview:self.dismissButton];
         [NSLayoutConstraint activateConstraints:@[
@@ -441,6 +457,8 @@ static NSImage *integrationAppIcon(NSString *appName,
             [self.viewReleaseButton.bottomAnchor constraintEqualToAnchor:self.controlSurface.bottomAnchor constant:-9],
             [self.dismissButton.trailingAnchor constraintEqualToAnchor:self.viewReleaseButton.leadingAnchor constant:-8],
             [self.dismissButton.centerYAnchor constraintEqualToAnchor:self.viewReleaseButton.centerYAnchor],
+            [self.updateBackendButton.trailingAnchor constraintEqualToAnchor:self.dismissButton.leadingAnchor constant:-8],
+            [self.updateBackendButton.centerYAnchor constraintEqualToAnchor:self.viewReleaseButton.centerYAnchor],
         ]];
     }
     return self;
@@ -457,6 +475,9 @@ static NSImage *integrationAppIcon(NSString *appName,
     if (!NSPointInRect(point, self.bounds)) {
         return nil;
     }
+    if (NSPointInRect(point, self.updateBackendButton.frame)) {
+        return self.updateBackendButton;
+    }
     if (NSPointInRect(point, self.viewReleaseButton.frame)) {
         return self.viewReleaseButton;
     }
@@ -464,6 +485,35 @@ static NSImage *integrationAppIcon(NSString *appName,
         return self.dismissButton;
     }
     return self;
+}
+
+- (void)setInstallState:(NSString *)stage message:(NSString *)message {
+    NSString *status;
+    BOOL installing = NO;
+    if ([stage isEqualToString:@"download"]) {
+        status = @"Downloading llama.cpp…";
+        installing = YES;
+    } else if ([stage isEqualToString:@"verify"]) {
+        status = @"Verifying checksum…";
+        installing = YES;
+    } else if ([stage isEqualToString:@"extract"]) {
+        status = @"Extracting…";
+        installing = YES;
+    } else if ([stage isEqualToString:@"activate"]) {
+        status = @"Activating…";
+        installing = YES;
+    } else if ([stage isEqualToString:@"done"]) {
+        status = [NSString stringWithFormat:@"%@ installed — loading new models uses it", message];
+    } else if ([stage isEqualToString:@"error"]) {
+        status = [NSString stringWithFormat:@"Update failed: %@", message];
+    } else {
+        status = @"";
+    }
+    if (status.length > 0) {
+        self.updateStatusLabel.stringValue = status;
+    }
+    self.updateBackendButton.enabled = !installing;
+    self.updateBackendButton.title = installing ? @"Updating…" : @"Update backend";
 }
 
 - (void)updateTrackingAreas {
@@ -701,6 +751,7 @@ static NSImage *ollamaApplicationIcon(void) {
     [self.llamaUpdateMenuItem setHidden:YES];
     self.llamaUpdateRow = [[LlamaUpdateMenuRow alloc]
         initWithTarget:self
+          updateAction:@selector(updateLlamaBackend:)
             viewAction:@selector(viewLlamaRelease:)
          dismissAction:@selector(dismissLlamaUpdate:)];
     [self.llamaUpdateMenuItem setView:self.llamaUpdateRow];
@@ -968,6 +1019,12 @@ static NSImage *ollamaApplicationIcon(void) {
     [self.llamaUpdateMenuItem setHidden:YES];
     [self refreshStatusItem];
     LlamaCppUpdateDismissed();
+}
+
+- (void)updateLlamaBackend:(id)sender {
+    (void)sender;
+    [self.llamaUpdateRow setInstallState:@"download" message:@""];
+    LlamaCppUpdateInstall();
 }
 
 - (void)openLlamaCppRepo:(id)sender {
@@ -2534,6 +2591,14 @@ void llamaCppSetCurrentVersion(const char *tag) {
                 [NSString stringWithFormat:@"llama.cpp %@", version];
             [appDelegate.llamaVersionMenuItem setHidden:NO];
         }
+    });
+}
+
+void llamaCppInstallProgress(const char *stage, const char *message) {
+    NSString *stageName = stage != NULL ? [NSString stringWithUTF8String:stage] : @"";
+    NSString *msg = message != NULL ? [NSString stringWithUTF8String:message] : @"";
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [appDelegate.llamaUpdateRow setInstallState:stageName message:msg];
     });
 }
 

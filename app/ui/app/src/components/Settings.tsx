@@ -11,6 +11,7 @@ import {
   type ClaudeDesktopModelsSettingsHandle,
 } from "@/components/ClaudeDesktopModelsSettings";
 import { ModelMTPSetting } from "@/components/ModelMTPSetting";
+import { LlamaCppSettings } from "@/components/LlamaCppSettings";
 import {
   CodexDesktopModelsSettings,
   type CodexDesktopModelsSettingsHandle,
@@ -697,6 +698,9 @@ export default function Settings() {
               )}
             </div>
           </div>
+          {/* llama.cpp backend (fork) */}
+          <LlamaCppSettings />
+
           {/* Local Configuration */}
           <div className="relative overflow-hidden rounded-xl bg-white dark:bg-neutral-800">
             <div className="space-y-4 p-4">

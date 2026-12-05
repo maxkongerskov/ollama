@@ -116,6 +116,14 @@ type Server struct {
 	IntegrationInstalled func(string) bool
 	IntegrationModels    http.Handler
 	ListCloudModels      func(context.Context) (*api.ListResponse, error)
+
+	// LlamaCppStatusFunc reports llama.cpp backend update/install state for
+	// the settings UI. May be nil (endpoint returns a minimal status).
+	LlamaCppStatusFunc func() any
+
+	// LlamaCppInstallFunc starts an asynchronous llama.cpp backend install.
+	// May be nil (install endpoint returns an error).
+	LlamaCppInstallFunc func()
 }
 
 func (s *Server) log() *slog.Logger {
@@ -294,6 +302,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/model/upstream", handle(s.modelUpstream))
 	mux.Handle("GET /api/v1/settings", handle(s.getSettings))
 	mux.Handle("POST /api/v1/settings", handle(s.settings))
+	mux.Handle("GET /api/v1/llamacpp", handle(s.getLlamaCppStatus))
+	mux.Handle("POST /api/v1/llamacpp/install", handle(s.installLlamaCpp))
 	mux.Handle("GET /api/v1/cloud", handle(s.getCloudSetting))
 	mux.Handle("POST /api/v1/cloud", handle(s.cloudSetting))
 	mux.Handle("GET /api/v1/models/cloud", handle(s.getCloudModels))
@@ -1525,6 +1535,29 @@ func chatInfoFromChat(chat store.Chat) responses.ChatInfo {
 		CreatedAt:   chat.CreatedAt,
 		UpdatedAt:   updatedAt,
 	}
+}
+
+// getLlamaCppStatus reports llama.cpp backend version and update state.
+func (s *Server) getLlamaCppStatus(w http.ResponseWriter, _ *http.Request) error {
+	w.Header().Set("Content-Type", "application/json")
+	if s.LlamaCppStatusFunc == nil {
+		return json.NewEncoder(w).Encode(map[string]any{
+			"bundled": "", "active": "", "latest": "",
+			"update": false, "updating": false,
+		})
+	}
+	return json.NewEncoder(w).Encode(s.LlamaCppStatusFunc())
+}
+
+// installLlamaCpp triggers an asynchronous llama.cpp backend install.
+func (s *Server) installLlamaCpp(w http.ResponseWriter, _ *http.Request) error {
+	if s.LlamaCppInstallFunc == nil {
+		return fmt.Errorf("llama.cpp install is not available")
+	}
+	s.LlamaCppInstallFunc()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted)
+	return json.NewEncoder(w).Encode(map[string]any{"installing": true})
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) error {
