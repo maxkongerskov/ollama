@@ -24,7 +24,6 @@ import {
   CogIcon,
   ArrowDownTrayIcon,
   ArrowPathIcon,
-  Squares2X2Icon,
   ClockIcon,
 } from "@heroicons/react/20/solid";
 import { Settings as SettingsType } from "@/gotypes";
