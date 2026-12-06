@@ -52,6 +52,7 @@ func TestResponsesNonthinkingEffortWebSearch(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, streaming := range []bool{false, true} {
 		t.Run(fmt.Sprintf("stream=%t", streaming), func(t *testing.T) {
+			disableKeylessSearch(t)
 			t.Setenv("OLLAMA_MODELS", t.TempDir())
 			t.Setenv("OLLAMA_CONTEXT_LENGTH", "4096")
 			var completions, searches atomic.Int32
