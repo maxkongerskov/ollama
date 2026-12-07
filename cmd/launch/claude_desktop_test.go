@@ -1680,7 +1680,7 @@ func TestClaudeDesktopConfigureAutodiscoveryPinsGatewayLabels(t *testing.T) {
 	}
 }
 
-func TestClaudeDesktopConfigureWritesContextWindowSettings(t *testing.T) {
+func TestClaudeDesktopConfigureOmitsSettingsPointerEvenWithContextWindow(t *testing.T) {
 	tmpDir := t.TempDir()
 	setTestHome(t, tmpDir)
 	withClaudeDesktopPlatform(t, "darwin")
@@ -1698,77 +1698,15 @@ func TestClaudeDesktopConfigureWritesContextWindowSettings(t *testing.T) {
 		t.Fatalf("ConfigureAutodiscovery returned error: %v", err)
 	}
 
+	// Claude Desktop 18.x warns "not a recognized configuration key" about
+	// OLLAMA_CLAUDE_SETTINGS, so the profile must never carry it — even when
+	// a context window is configured for the server.
 	profile := claudeDesktopReadJSON(t, paths.profile)
-	settingsPath, _ := profile[claudeDesktopSettingsEnvVar].(string)
-	if settingsPath == "" {
-		t.Fatalf("profile is missing the %s settings pointer: %v", claudeDesktopSettingsEnvVar, profile)
+	if _, ok := profile[claudeDesktopSettingsEnvVar]; ok {
+		t.Fatalf("profile should omit %s: %v", claudeDesktopSettingsEnvVar, profile)
 	}
-	settings := claudeDesktopReadJSON(t, settingsPath)
-	env, _ := settings["env"].(map[string]any)
-	if window, _ := env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"].(string); window != "1048576" {
-		t.Fatalf("CLAUDE_CODE_AUTO_COMPACT_WINDOW = %v, want 1048576 in %v", env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], settings)
-	}
-}
-
-func TestClaudeDesktopContextSettingsMergeAndRefreshExistingFile(t *testing.T) {
-	tmpDir := t.TempDir()
-	setTestHome(t, tmpDir)
-	withClaudeDesktopPlatform(t, "darwin")
-	t.Setenv("OLLAMA_CONTEXT_LENGTH", "262144")
-
-	settingsPath := claudeDesktopSettingsPath()
-	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(settingsPath, []byte(`{"env":{"ANTHROPIC_API_KEY":"keep"},"userOwned":true}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := writeClaudeDesktopContextSettings(262144); err != nil {
-		t.Fatal(err)
-	}
-	settings := claudeDesktopReadJSON(t, settingsPath)
-	env, _ := settings["env"].(map[string]any)
-	if key, _ := env["ANTHROPIC_API_KEY"].(string); key != "keep" {
-		t.Fatalf("existing env keys were not preserved: %v", settings)
-	}
-	if window, _ := env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"].(string); window != "262144" {
-		t.Fatalf("CLAUDE_CODE_AUTO_COMPACT_WINDOW = %v, want 262144", env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"])
-	}
-	if settings["userOwned"] != true {
-		t.Fatalf("user-owned settings keys were not preserved: %v", settings)
-	}
-
-	// A slider change rewrites the window in place.
-	if err := writeClaudeDesktopContextSettings(1048576); err != nil {
-		t.Fatal(err)
-	}
-	settings = claudeDesktopReadJSON(t, settingsPath)
-	env, _ = settings["env"].(map[string]any)
-	if window, _ := env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"].(string); window != "1048576" {
-		t.Fatalf("CLAUDE_CODE_AUTO_COMPACT_WINDOW = %v after slider change, want 1048576", env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"])
-	}
-}
-
-func TestClaudeDesktopContextWindowParsesEnv(t *testing.T) {
-	tests := []struct {
-		name  string
-		value string
-		want  int
-	}{
-		{name: "unset", value: "", want: 0},
-		{name: "invalid", value: "lots", want: 0},
-		{name: "non-positive", value: "0", want: 0},
-		{name: "valid", value: "1048576", want: 1048576},
-		{name: "padded", value: " 262144 ", want: 262144},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("OLLAMA_CONTEXT_LENGTH", tt.value)
-			if got := claudeDesktopContextWindow(); got != tt.want {
-				t.Fatalf("claudeDesktopContextWindow() = %d, want %d", got, tt.want)
-			}
-		})
+	if !(&ClaudeDesktop{}).AutodiscoveryConfigured() {
+		t.Fatal("profile without a settings pointer should count as configured")
 	}
 }
 
@@ -1803,37 +1741,6 @@ func TestClaudeDesktopConfigureOmitsContextSettingsWithoutWindow(t *testing.T) {
 	}
 }
 
-func TestClaudeDesktopAutodiscoveryConfiguredRequiresContextSettingsPointerWhenWindowSet(t *testing.T) {
-	tmpDir := t.TempDir()
-	setTestHome(t, tmpDir)
-	withClaudeDesktopPlatform(t, "darwin")
-	t.Setenv("OLLAMA_CONTEXT_LENGTH", "1048576")
-
-	c := &ClaudeDesktop{}
-	if err := c.ConfigureAutodiscovery(); err != nil {
-		t.Fatalf("ConfigureAutodiscovery returned error: %v", err)
-	}
-	if !c.AutodiscoveryConfigured() {
-		t.Fatal("expected configured profile with context settings pointer")
-	}
-
-	paths, err := claudeDesktopConfigPaths()
-	if err != nil {
-		t.Fatal(err)
-	}
-	profile := claudeDesktopReadJSON(t, paths.profile)
-	delete(profile, claudeDesktopSettingsEnvVar)
-	if err := writeClaudeDesktopJSON(paths.profile, profile); err != nil {
-		t.Fatal(err)
-	}
-	if c.AutodiscoveryConfigured() {
-		t.Fatal("expected missing context settings pointer to force profile repair")
-	}
-	if !c.UsesOllamaGateway() {
-		t.Fatal("expected missing context settings pointer to leave Ollama routing active")
-	}
-}
-
 func TestClaudeDesktopRestoreClearsContextSettingsPointer(t *testing.T) {
 	tmpDir := t.TempDir()
 	setTestHome(t, tmpDir)
@@ -1848,15 +1755,19 @@ func TestClaudeDesktopRestoreClearsContextSettingsPointer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := claudeDesktopReadJSON(t, paths.profile)[claudeDesktopSettingsEnvVar]; !ok {
-		t.Fatal("expected context settings pointer before restore")
+	// Simulate a profile left behind by an older build that wrote the
+	// (since-removed) settings pointer.
+	profile := claudeDesktopReadJSON(t, paths.profile)
+	profile[claudeDesktopSettingsEnvVar] = "/stale/path"
+	if err := writeClaudeDesktopJSON(paths.profile, profile); err != nil {
+		t.Fatal(err)
 	}
 
 	if err := (&ClaudeDesktop{}).Restore(); err != nil {
 		t.Fatalf("Restore returned error: %v", err)
 	}
-	profile := claudeDesktopReadJSON(t, paths.profile)
-	if _, ok := profile[claudeDesktopSettingsEnvVar]; ok {
-		t.Fatalf("restore should clear %s from the Ollama profile: %v", claudeDesktopSettingsEnvVar, profile)
+	restored := claudeDesktopReadJSON(t, paths.profile)
+	if _, ok := restored[claudeDesktopSettingsEnvVar]; ok {
+		t.Fatalf("restore should clear %s from the Ollama profile: %v", claudeDesktopSettingsEnvVar, restored)
 	}
 }
