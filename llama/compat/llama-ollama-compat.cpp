@@ -22,13 +22,14 @@
 #include <utility>
 #include <vector>
 
-// The vendored llama.cpp (unslothai/llama.cpp b11724-mix, incl. unslothai/llama.cpp#239)
-// loads Unsloth's legacy "glm5next" arch/KV prefix and clip.projector_type=glm5next
-// (swiglu_limit, default pixel budget) natively. Keep our remap compiled but out of the
-// load path so the two don't both handle these files. Build with
-// -DOLLAMA_COMPAT_NATIVE_GLM5NEXT=0 to re-enable the remap on a stock llama.cpp pin.
+// Verified against the b13171-unsloth-mix-qwen4 pin: the tree knows only the
+// mainline names ("glm5-next" arch in llama-arch.cpp, "glm5v" projector in
+// tools/mtmd/clip-impl.h) and no "glm5next" legacy alias anywhere, so the
+// remap must stay in the load path. Build with
+// -DOLLAMA_COMPAT_NATIVE_GLM5NEXT=1 only on a pin that genuinely loads
+// Unsloth's legacy names natively.
 #ifndef OLLAMA_COMPAT_NATIVE_GLM5NEXT
-#define OLLAMA_COMPAT_NATIVE_GLM5NEXT 1
+#define OLLAMA_COMPAT_NATIVE_GLM5NEXT 0
 #endif
 
 namespace llama_ollama_compat {
